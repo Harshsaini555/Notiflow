@@ -1,145 +1,179 @@
 'use client';
-
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { authApi } from '../../lib/api/auth';
-import { tokenManager } from '../../lib/auth/token';
+import { authApi } from '@/lib/api/auth';
+import { tokenManager } from '@/lib/auth/token';
 
 export default function LoginPage() {
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (authApi.isAuthenticated()) {
+      const role = authApi.getRole();
+      router.replace(role === 'ADMIN' ? '/admin' : '/inbox');
+    }
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setIsLoading(true);
-
+    setError(null);
+    setLoading(true);
     try {
-      const response = await authApi.login({ email, password });
-      tokenManager.set(response.accessToken);
-
-      const role = tokenManager.getRole();
+      const data = await authApi.login({ email, password });
+      tokenManager.set(data.accessToken);
+      const role = data.admin ? 'ADMIN' : 'USER';
       router.push(role === 'ADMIN' ? '/admin' : '/inbox');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex bg-white">
-      {/* LEFT – FORM */}
-      <div className="flex w-full lg:w-1/2 items-center justify-center px-8">
-        <div className="w-full max-w-sm">
-          {/* Heading */}
-          <div className="mb-10">
-            <h1 className="text-[32px] leading-tight font-semibold text-gray-900 mb-3">
-              Ready to start your journey?
-            </h1>
-            <p className="text-sm text-gray-500 leading-relaxed max-w-xs">
-              Sign in to access your notification dashboard and stay connected
-              with real-time updates.
-            </p>
-          </div>
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: 'var(--bg-primary)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px 16px',
+      }}
+    >
+      <div style={{ width: '100%', maxWidth: '340px' }}>
+        {/* Logo */}
+        <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+          <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+            NotiFlow
+          </h1>
+          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+            Sign in to your account
+          </p>
+        </div>
 
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-10">
-            <div className="space-y-8">
+        {/* Form box */}
+        <div
+          style={{
+            border: '1px solid var(--border-default)',
+            borderRadius: '6px',
+            padding: '20px',
+            backgroundColor: 'var(--bg-primary)',
+          }}
+        >
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div>
+              <label
+                htmlFor="email"
+                style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '6px' }}
+              >
+                Email address
+              </label>
               <input
+                id="email"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Email address"
+                onChange={e => setEmail(e.target.value)}
                 required
-                className="
-                  w-full bg-transparent
-                  border-0 border-b border-gray-300
-                  py-2.5 text-sm text-gray-900
-                  placeholder-gray-400
-                  focus:outline-none focus:border-sky-400
-                  transition-colors
-                "
+                autoComplete="email"
+                style={{
+                  width: '100%',
+                  padding: '6px 12px',
+                  fontSize: '14px',
+                  border: '1px solid var(--border-default)',
+                  borderRadius: '6px',
+                  backgroundColor: 'var(--bg-secondary)',
+                  color: 'var(--text-primary)',
+                  outline: 'none',
+                }}
               />
+            </div>
 
+            <div>
+              <label
+                htmlFor="password"
+                style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '6px' }}
+              >
+                Password
+              </label>
               <input
+                id="password"
                 type="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
+                onChange={e => setPassword(e.target.value)}
                 required
-                className="
-                  w-full bg-transparent
-                  border-0 border-b border-gray-300
-                  py-2.5 text-sm text-gray-900
-                  placeholder-gray-400
-                  focus:outline-none focus:border-sky-400
-                  transition-colors
-                "
+                autoComplete="current-password"
+                style={{
+                  width: '100%',
+                  padding: '6px 12px',
+                  fontSize: '14px',
+                  border: '1px solid var(--border-default)',
+                  borderRadius: '6px',
+                  backgroundColor: 'var(--bg-secondary)',
+                  color: 'var(--text-primary)',
+                  outline: 'none',
+                }}
               />
             </div>
 
             {error && (
-              <p className="text-sm text-red-500">{error}</p>
+              <div
+                style={{
+                  fontSize: '12px',
+                  color: 'var(--danger)',
+                  backgroundColor: 'var(--danger-subtle)',
+                  padding: '8px 12px',
+                  borderRadius: '4px',
+                  border: '1px solid var(--danger)',
+                }}
+              >
+                {error}
+              </div>
             )}
 
             <button
               type="submit"
-              disabled={isLoading}
-              className="
-                w-full h-11 rounded-full
-                bg-sky-300 hover:bg-sky-400
-                text-white text-sm font-medium
-                shadow-sm
-                transition-all
-                disabled:opacity-60
-              "
+              disabled={loading}
+              style={{
+                width: '100%',
+                padding: '7px 16px',
+                fontSize: '14px',
+                fontWeight: 600,
+                backgroundColor: 'var(--accent)',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '6px',
+                cursor: loading ? 'not-allowed' : 'pointer',
+                opacity: loading ? 0.7 : 1,
+              }}
             >
-              {isLoading ? 'Signing in…' : 'Sign in'}
+              {loading ? 'Signing in…' : 'Sign in'}
             </button>
-
-            <p className="text-center text-sm text-gray-500">
-              Don’t have an account?{' '}
-              <Link href="/signup" className="text-sky-400 hover:text-sky-500">
-                Sign up
-              </Link>
-            </p>
           </form>
         </div>
-      </div>
 
-      {/* RIGHT – ILLUSTRATION */}
-      <div className="hidden lg:flex w-1/2 items-center justify-center">
-        <div className="max-w-xl text-center">
-          {/* Replace SVG later with real illustration */}
-          <svg
-            viewBox="0 0 400 300"
-            className="w-full h-auto"
-            aria-hidden
-          >
-            <rect width="400" height="300" fill="#F8FAFC" />
-            <circle cx="200" cy="150" r="22" fill="#94A3B8" />
-            <circle cx="80" cy="80" r="12" fill="#64748B" />
-            <circle cx="80" cy="150" r="12" fill="#64748B" />
-            <circle cx="80" cy="220" r="12" fill="#64748B" />
-            <line x1="95" y1="80" x2="175" y2="140" stroke="#CBD5E1" strokeWidth="2" />
-            <line x1="95" y1="150" x2="175" y2="150" stroke="#CBD5E1" strokeWidth="2" />
-            <line x1="95" y1="220" x2="175" y2="160" stroke="#CBD5E1" strokeWidth="2" />
-          </svg>
-
-          <div className="mt-8">
-            <h3 className="text-lg font-medium text-gray-700 mb-2">
-              Event-Driven Notifications
-            </h3>
-            <p className="text-sm text-gray-500 max-w-md mx-auto leading-relaxed">
-              Seamlessly distribute system events and alerts to connected users
-              in real time.
-            </p>
-          </div>
+        {/* Footer */}
+        <div
+          style={{
+            marginTop: '16px',
+            textAlign: 'center',
+            fontSize: '13px',
+            color: 'var(--text-secondary)',
+            border: '1px solid var(--border-default)',
+            borderRadius: '6px',
+            padding: '12px',
+          }}
+        >
+          New to NotiFlow?{' '}
+          <Link href="/signup" style={{ color: 'var(--text-link)', fontWeight: 600 }}>
+            Create an account
+          </Link>
         </div>
       </div>
     </div>

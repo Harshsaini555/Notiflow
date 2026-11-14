@@ -3,80 +3,103 @@ import { tokenManager } from '../auth/token';
 import { Notification } from '../../types/notification';
 
 type MessageHandler = (notification: Notification) => void;
+type ReconnectHandler = () => void;
 
 class WebSocketClient {
   private ws: WebSocket | null = null;
   private messageHandler: MessageHandler | null = null;
+  private reconnectHandler: ReconnectHandler | null = null;
   private reconnectAttempts = 0;
-  private maxReconnectAttempts = 5;
-  private reconnectDelay = 1000;
+  private maxDelay = 30000;
+  private baseDelay = 1000;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private shouldReconnect = false;
 
-  connect(onMessage: MessageHandler): void {
+  get isConnected(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  get reconnectCount(): number {
+    return this.reconnectAttempts;
+  }
+
+  connect(onMessage: MessageHandler, onReconnect?: ReconnectHandler): void {
     const token = tokenManager.get();
-    if (!token) {
-      console.error('[WS] No token available for WebSocket connection');
-      return;
-    }
+    if (!token) return;
 
-    // Check if user role is USER (only USER can connect to WebSocket)
     const role = tokenManager.getRole();
-    if (role !== 'USER') {
-      console.log('[WS] WebSocket connection not available for non-USER roles');
-      return;
-    }
+    if (role !== 'USER') return;
 
     this.messageHandler = onMessage;
+    this.reconnectHandler = onReconnect ?? null;
+    this.shouldReconnect = true;
+    this.openConnection(token);
+  }
+
+  private openConnection(token: string): void {
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+    }
+
     this.ws = new WebSocket(`${config.WS_URL}?token=${token}`);
 
     this.ws.onopen = () => {
-      console.log('[WS] Connected');
       this.reconnectAttempts = 0;
+      if (this.reconnectHandler && this.reconnectAttempts > 0) {
+        this.reconnectHandler();
+      }
     };
 
     this.ws.onmessage = (event) => {
       try {
-        const message = JSON.parse(event.data);
-        
+        const message = JSON.parse(event.data as string);
         if (message.type === 'notification' && message.data) {
-          this.messageHandler?.(message.data);
+          this.messageHandler?.(message.data as Notification);
         }
-      } catch (error) {
-        console.error('[WS] Failed to parse message:', error);
+      } catch {
+        // ignore malformed messages
       }
     };
 
     this.ws.onclose = () => {
-      console.log('[WS] Disconnected');
-      this.attemptReconnect();
+      if (this.shouldReconnect) {
+        this.scheduleReconnect();
+      }
     };
 
-    this.ws.onerror = (error) => {
-      console.error('[WS] Connection error - WebSocket service may be unavailable');
+    this.ws.onerror = () => {
+      // error will be followed by onclose
     };
   }
 
-  private attemptReconnect(): void {
-    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-      console.error('[WS] Max reconnection attempts reached');
-      return;
-    }
-
+  private scheduleReconnect(): void {
     this.reconnectAttempts++;
-    console.log(`[WS] Reconnecting... (${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
+    const delay = Math.min(this.baseDelay * Math.pow(2, this.reconnectAttempts - 1), this.maxDelay);
 
-    setTimeout(() => {
-      if (this.messageHandler) {
-        this.connect(this.messageHandler);
+    this.reconnectTimer = setTimeout(() => {
+      const token = tokenManager.get();
+      if (token && this.shouldReconnect) {
+        this.openConnection(token);
+        // Notify parent so it can re-fetch missed notifications
+        this.reconnectHandler?.();
       }
-    }, this.reconnectDelay * this.reconnectAttempts);
+    }, delay);
   }
 
   disconnect(): void {
+    this.shouldReconnect = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.ws) {
+      this.ws.onclose = null;
       this.ws.close();
       this.ws = null;
     }
     this.messageHandler = null;
+    this.reconnectHandler = null;
     this.reconnectAttempts = 0;
   }
 }
