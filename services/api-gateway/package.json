@@ -21,7 +21,13 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.22.0",
     "rate-limit-redis": "^4.2.0",
-    "redis": "^4.6.10"
+    "redis": "^4.6.10",
+    "prom-client": "^15.1.0",
+    "@opentelemetry/sdk-node": "^0.45.1",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.45.1",
+    "@opentelemetry/resources": "^1.18.1",
+    "@opentelemetry/semantic-conventions": "^1.18.1",
+    "@opentelemetry/sdk-trace-node": "^1.18.1"
   },
   "devDependencies": {
     "@types/bcrypt": "^5.0.2",

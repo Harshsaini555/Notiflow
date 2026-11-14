@@ -9,7 +9,7 @@ class EventProducerService {
       const producer = kafkaConfig.getProducer();
       
       const kafkaMessage: KafkaMessage = {
-        key: event.userId || event.eventId, // Use eventId as key when userId is not available
+        key: event.userId ?? 'admin', // userId for user events; 'admin' for system-wide events
         value: JSON.stringify(event),
       };
 

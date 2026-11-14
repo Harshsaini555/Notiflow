@@ -79,7 +79,7 @@ GET /health
 ### Kafka Topics Produced
 
 **Topic:** `notification.events`
-- **Partition Key**: userId (for user events) or eventId (for admin events)
+- **Partition Key**: userId (for user events) or 'admin' (for system-wide events — ensures per-user ordering and parallel consumer scaling)
 - **Message Format**: JSON string of validated event
 - **Retention**: 7 days (configurable)
 - **Replication Factor**: 3 (production)
@@ -101,7 +101,7 @@ GET /health
 6. **Response Generation**: Return success/failure status to caller
 
 ### Retry & Error Handling
-- **Kafka retries**: Producer configured with 3 retry attempts
+- **Kafka retries**: Producer configured with 8 retry attempts, exponential backoff (factor: 2, max 30s)
 - **Backoff strategy**: Exponential backoff between retry attempts
 - **Circuit breaker**: Fail fast after consecutive Kafka failures
 - **Graceful degradation**: Return 503 when Kafka is unavailable
@@ -148,7 +148,7 @@ HTTP POST /events
 | `KAFKA_CLIENT_ID` | Producer client identifier | `event-producer` |
 | `KAFKA_TOPIC` | Target topic name | `notification.events` |
 | `KAFKA_ACKS` | Acknowledgment level | `all` |
-| `KAFKA_RETRIES` | Retry attempts | `3` |
+| `KAFKA_RETRIES` | Retry attempts (exponential backoff, max 30s) | `8` |
 | `KAFKA_RETRY_DELAY_MS` | Retry delay | `1000` |
 
 ## How to Run
@@ -225,4 +225,4 @@ spec:
 
 ## Summary
 
-The Event Producer serves as the reliable gateway between HTTP-based event sources and the Kafka event stream. It ensures data quality through strict schema validation while maintaining high availability through proper error handling and retry mechanisms. The service's stateless design enables horizontal scaling, while its focused responsibility (publish-only) keeps the codebase simple and maintainable. By handling only the publishing concern, it allows downstream services to focus on event processing without worrying about message format consistency or delivery guarantees.
+The Event Producer serves as the reliable gateway between HTTP-based event sources and the Kafka event stream. It ensures data quality through strict schema validation while maintaining high availability through proper error handling and retry mechanisms. The service's stateless design enables horizontal scaling, while its focused responsibility (publish-only) keeps the codebase simple and maintainable. By handling only the publishing concern, it allows downstream services to focus on event processing without worrying about message format consistency or delivery guarantees. Prometheus metrics are exposed at /metrics and OpenTelemetry distributed tracing is initialized at startup for end-to-end request visibility across services.

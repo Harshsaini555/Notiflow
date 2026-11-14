@@ -3,7 +3,7 @@ import { createServer } from 'http';
 import { IncomingMessage } from 'http';
 import { env } from './config/env';
 import { authenticateSocket } from './auth/socketAuth';
-import { connectionManager, AuthenticatedSocket } from './connections/connectionManager';
+import { connectionManager, AuthenticatedSocket, MAX_CONNECTIONS_PER_USER } from './connections/connectionManager';
 import { redisSubscriber } from './redis/subscriber';
 import { redisConfig } from './config/redis';
 
@@ -23,7 +23,11 @@ class WebSocketServer {
       verifyClient: (info: VerifyClientInfo) => {
         const user = authenticateSocket(info.req);
         if (user) {
-          // Store user info for later use
+          // Enforce per-user connection limit before handshake
+          if (connectionManager.getUserConnectionCount(user.userId) >= MAX_CONNECTIONS_PER_USER) {
+            console.warn(`[WARN] Connection rejected for user ${user.userId}: limit of ${MAX_CONNECTIONS_PER_USER} reached`);
+            return false;
+          }
           (info.req as any).user = user;
           return true;
         }

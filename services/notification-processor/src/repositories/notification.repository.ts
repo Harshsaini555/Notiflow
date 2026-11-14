@@ -18,6 +18,17 @@ class NotificationRepository {
       throw error;
     }
   }
+
+  async bulkCreate(docs: CreateNotificationData[]): Promise<INotification[]> {
+    try {
+      const notifications = await Notification.insertMany(docs, { ordered: false });
+      console.log(`[INFO] Bulk created ${notifications.length} notifications`);
+      return notifications as INotification[];
+    } catch (error) {
+      console.error('[ERROR] Failed to bulk create notifications:', error);
+      throw error;
+    }
+  }
 }
 
 export const notificationRepository = new NotificationRepository();

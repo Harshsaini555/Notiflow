@@ -22,6 +22,13 @@ app.get('/health', (req, res) => {
   });
 });
 
+// Metrics endpoint
+app.get('/metrics', async (req, res) => {
+  const { metricsRegistry } = await import('./metrics');
+  res.set('Content-Type', metricsRegistry.contentType);
+  res.send(await metricsRegistry.metrics());
+});
+
 // Internal API routes
 app.use('/events', eventRoutes);
 

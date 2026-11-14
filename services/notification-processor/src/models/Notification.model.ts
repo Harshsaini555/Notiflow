@@ -37,4 +37,7 @@ const NotificationSchema = new Schema<INotification>({
 // Compound index for efficient queries
 NotificationSchema.index({ userId: 1, createdAt: -1 });
 
+// Auto-delete notifications older than 90 days
+NotificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 7776000 });
+
 export const Notification = mongoose.model<INotification>('Notification', NotificationSchema);

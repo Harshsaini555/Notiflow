@@ -41,48 +41,43 @@ class NotificationService {
 
   async processFanOutIntents(eventId: string, intents: NotificationIntent[]): Promise<void> {
     console.log(`[INFO] Processing fan-out for ${intents.length} users`);
-    
+    const BATCH_SIZE = 500;
     let successCount = 0;
     let failureCount = 0;
 
-    // Process intents sequentially to avoid overwhelming the database
-    for (const intent of intents) {
-      try {
-        // Create notification in MongoDB
-        const notification = await notificationRepository.create({
-          userId: intent.userId,
-          type: intent.type,
-          payload: intent.payload,
-        });
+    for (let i = 0; i < intents.length; i += BATCH_SIZE) {
+      const batch = intents.slice(i, i + BATCH_SIZE);
 
-        // Publish Redis message for real-time delivery
-        try {
-          await redisClient.publishNotification(intent.userId, {
-            id: notification._id.toString(),
-            userId: notification.userId,
-            type: notification.type,
-            payload: notification.payload,
-            createdAt: notification.createdAt,
-          });
-          
-          successCount++;
-        } catch (redisError) {
-          // Redis failure is not critical - notification is already persisted
-          console.warn(`[WARN] Failed to publish real-time notification for user ${intent.userId}:`, redisError);
-          successCount++; // Still count as success since notification is persisted
+      // Bulk insert all notifications for this batch in one MongoDB call
+      const notifications = await notificationRepository.bulkCreate(
+        batch.map(intent => ({ userId: intent.userId, type: intent.type, payload: intent.payload }))
+      );
+
+      // Parallel Redis publishes for the batch
+      const results = await Promise.allSettled(
+        notifications.map(n =>
+          redisClient.publishNotification(n.userId, {
+            id: n._id.toString(),
+            userId: n.userId,
+            type: n.type,
+            payload: n.payload,
+            createdAt: n.createdAt,
+          })
+        )
+      );
+
+      results.forEach(r => {
+        if (r.status === 'fulfilled') successCount++;
+        else {
+          failureCount++;
+          console.warn('[WARN] Redis publish failed for one user in batch:', r.reason);
         }
-
-      } catch (error) {
-        failureCount++;
-        console.error(`[ERROR] Failed to process fan-out intent for user ${intent.userId}:`, error);
-        // Continue with remaining users - do not fail entire fan-out
-      }
+      });
     }
 
     console.log(`[INFO] Fan-out completed for event ${eventId}: ${successCount} success, ${failureCount} failures`);
-    
-    // If too many failures, consider this a critical error
-    if (failureCount > intents.length * 0.1) { // More than 10% failure rate
+
+    if (failureCount > intents.length * 0.1) {
       throw new Error(`Fan-out had high failure rate: ${failureCount}/${intents.length} failed`);
     }
   }

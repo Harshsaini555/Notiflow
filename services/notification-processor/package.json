@@ -13,7 +13,13 @@
     "kafkajs": "^2.2.4",
     "ioredis": "^5.3.2",
     "mongoose": "^8.0.3",
-    "zod": "^3.22.4"
+    "zod": "^3.22.4",
+    "prom-client": "^15.1.0",
+    "@opentelemetry/sdk-node": "^0.45.1",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.45.1",
+    "@opentelemetry/resources": "^1.18.1",
+    "@opentelemetry/semantic-conventions": "^1.18.1",
+    "@opentelemetry/sdk-trace-node": "^1.18.1"
   },
   "devDependencies": {
     "@types/node": "^20.10.4",

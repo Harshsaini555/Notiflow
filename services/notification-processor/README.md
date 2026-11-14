@@ -10,7 +10,7 @@ The Notification Processor is the core event processing engine that consumes eve
 - Individual notification record creation in MongoDB
 - Real-time message publishing to Redis channels
 - Event-level idempotency to prevent duplicate processing
-- Sequential processing to prevent database overload
+- Parallel batch processing with bulkCreate (500/batch) for high-throughput fan-outs
 
 **Explicit Non-Responsibilities:**
 - HTTP request handling or user authentication
@@ -49,9 +49,9 @@ The Notification Processor is the core event processing engine that consumes eve
 1. Consume admin event (no userId in payload)
 2. Check event-level idempotency to prevent duplicate fan-outs
 3. Query MongoDB users collection to fetch all userIds
-4. Generate notification intent for each user sequentially
-5. Create individual notification records in MongoDB per user
-6. Publish Redis message to each user's channel
+4. Stream all userIds from MongoDB using a cursor (memory-safe, constant RAM usage)
+5. Bulk-insert notifications in batches of 500 via insertMany
+6. Parallel Redis publish per batch using Promise.allSettled
 7. Mark admin event as processed (prevents re-fan-out)
 8. Commit Kafka offset only after complete fan-out
 
@@ -71,6 +71,7 @@ The Notification Processor is the core event processing engine that consumes eve
 - **Partition Assignment**: Automatic via Kafka consumer group protocol
 - **Offset Strategy**: Latest (for new deployments)
 - **Commit Strategy**: Manual after successful processing
+- **Dead Letter Queue**: Failed messages published to notification.events.dlq with error headers
 
 ### MongoDB Collections
 
@@ -131,7 +132,7 @@ The Notification Processor is the core event processing engine that consumes eve
 
 ### Error Handling Strategy
 - **Transient failures**: Retry with exponential backoff
-- **Permanent failures**: Log error and skip message (manual intervention)
+- **Permanent failures**: Send to Dead Letter Queue topic (notification.events.dlq) with error headers, commit offset so partition is never blocked
 - **Partial fan-out failures**: Continue processing remaining users
 - **Database failures**: Fail entire batch (Kafka will retry)
 
@@ -256,7 +257,7 @@ spec:
 - **MongoDB connection loss**: Implements connection retry with exponential backoff
 - **Redis unavailability**: Logs warning but continues processing (notifications persist)
 - **Partial fan-out failures**: Continues processing remaining users, logs failures
-- **Invalid message format**: Logs error and skips message (commits offset)
+- **Invalid/unprocessable messages**: Sent to DLQ (notification.events.dlq) with error metadata; partition never stalls
 - **Duplicate events**: Idempotency check prevents reprocessing
 
 ### Intentionally Not Handled
@@ -266,11 +267,11 @@ spec:
 - **Redis memory exhaustion**: No memory usage monitoring
 
 ### Edge Cases
-- **Large admin fan-outs**: Processes users sequentially to prevent database overload
+- **Large admin fan-outs**: MongoDB cursor streaming prevents OOM; parallel batch inserts (500/batch) keep throughput high
 - **Consumer group rebalancing**: Kafka handles partition reassignment automatically
 - **Clock skew**: Uses event timestamp from producer, not processing time
 - **Schema evolution**: Processes events with unknown fields (forward compatibility)
 
 ## Summary
 
-The Notification Processor serves as the critical event processing hub that transforms Kafka events into persistent notifications and real-time delivery messages. Its design prioritizes reliability through idempotency guarantees and fault tolerance, while its fan-out capability enables efficient system-wide message distribution. The service's stateless architecture allows for horizontal scaling, while its sequential processing approach prevents database overload during high-volume admin broadcasts. By maintaining clear separation between event consumption, persistence, and real-time delivery, it provides a robust foundation for the notification system's core functionality.
+The Notification Processor serves as the critical event processing hub that transforms Kafka events into persistent notifications and real-time delivery messages. Its design prioritizes reliability through idempotency guarantees and fault tolerance, while its fan-out capability enables efficient system-wide message distribution. The service's stateless architecture allows for horizontal scaling, while its parallel batch processing (MongoDB bulkCreate + Promise.allSettled) enables high-throughput fan-outs. A Dead Letter Queue (notification.events.dlq) ensures poison-pill messages never stall Kafka partitions. Prometheus metrics are exposed at /metrics and OpenTelemetry tracing provides end-to-end request visibility. By maintaining clear separation between event consumption, persistence, and real-time delivery, it provides a robust foundation for the notification system's core functionality.

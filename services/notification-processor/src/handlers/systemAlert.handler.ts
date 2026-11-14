@@ -20,22 +20,14 @@ export interface NotificationIntent {
 class SystemAlertHandler {
   async handleAdminEvent(event: AdminEvent): Promise<NotificationIntent[]> {
     const { type, payload } = event;
-
     try {
-      // Fetch all userIds from database
-      const userIds = await userRepository.getAllUserIds();
-      
-      console.log(`[INFO] Creating ${type} fan-out for ${userIds.length} users`);
-
-      // Build notification intent for each user
-      const intents: NotificationIntent[] = userIds.map(userId => ({
-        userId,
-        type,
-        payload: {
-          message: payload.message,
-        },
-      }));
-
+      const intents: NotificationIntent[] = [];
+      for await (const userIdBatch of userRepository.getAllUserIdsCursor()) {
+        for (const userId of userIdBatch) {
+          intents.push({ userId, type, payload: { message: payload.message } });
+        }
+      }
+      console.log(`[INFO] Creating ${type} fan-out for ${intents.length} users`);
       return intents;
     } catch (error) {
       console.error(`[ERROR] Failed to create ${type} fan-out:`, error);

@@ -7,7 +7,7 @@ The WebSocket Gateway manages persistent connections with clients and delivers r
 **Responsibilities:**
 - WebSocket connection establishment and lifecycle management
 - JWT token validation for connection authentication
-- Redis channel subscription for user-specific notifications
+- Per-user Redis channel subscription on connect; unsubscription on disconnect (enables true horizontal scaling)
 - Real-time message delivery to connected clients
 - Connection state tracking and cleanup
 - Graceful handling of connection failures and reconnections
@@ -40,8 +40,9 @@ The WebSocket Gateway manages persistent connections with clients and delivers r
 1. Client initiates WebSocket connection with JWT token in query params
 2. Validate JWT token and extract userId and role
 3. Verify user role is 'USER' (admin connections not supported)
-4. Store connection in memory map with userId as key
-5. Subscribe to Redis channel `user:{userId}:notifications`
+4. Check connection count — reject if >= 5 (MAX_CONNECTIONS_PER_USER)
+5. Store connection in memory map with userId as key
+6. Subscribe to Redis channel `ws.notifications.{userId}` only on first connection
 6. Send connection confirmation message to client
 7. Start heartbeat monitoring for connection health
 
@@ -57,7 +58,7 @@ The WebSocket Gateway manages persistent connections with clients and delivers r
 ### Connection Cleanup Flow
 1. Detect WebSocket connection close event
 2. Remove connection from active connections map
-3. Unsubscribe from user's Redis channel
+3. Unsubscribe from Redis channel `ws.notifications.{userId}` only when the last connection for that user closes
 4. Clean up any pending message queues
 5. Log connection termination for audit
 
@@ -121,7 +122,7 @@ ws://localhost:8080/?token=JWT_TOKEN
 - **In-memory storage**: Map of userId to WebSocket connection
 - **Heartbeat monitoring**: Periodic ping/pong to detect stale connections
 - **Automatic cleanup**: Remove dead connections and unsubscribe channels
-- **Reconnection handling**: Allow multiple connections per user (last wins)
+- **Connection limits**: Maximum 5 WebSocket connections per user; excess connections rejected in verifyClient before handshake completes
 
 ## Flow Diagram
 
@@ -244,7 +245,7 @@ spec:
 - **Load balancing**: Clients must reconnect if instance fails
 
 ### Edge Cases
-- **Multiple connections per user**: Last connection wins, previous closed
+- **Multiple connections per user**: Up to 5 allowed (e.g. multiple browser tabs); the 6th is rejected in verifyClient before handshake completes
 - **Token expiration during connection**: Connection remains active until disconnect
 - **Redis channel flooding**: No rate limiting on message delivery
 - **Large message payloads**: Limited by WebSocket frame size limits
@@ -252,10 +253,10 @@ spec:
 
 ### Scaling Considerations
 - **Stateful service**: Each instance maintains its own connection state
-- **Redis fan-out**: All instances receive all messages (inefficient at scale)
+- **Per-user Redis subscription**: Each WS Gateway instance only subscribes to channels for its locally connected users — no cross-instance message broadcast waste
 - **Connection affinity**: Users must reconnect to same instance after failure
 - **Memory usage**: Scales linearly with concurrent connections
 
 ## Summary
 
-The WebSocket Gateway provides the real-time delivery endpoint for the notification system, maintaining persistent connections with clients and routing messages from Redis channels to appropriate users. Its stateful design requires careful consideration for scaling, but provides low-latency message delivery essential for real-time user experience. The service's focused responsibility (connection management and message routing) keeps the implementation simple while handling the complexities of WebSocket lifecycle management and Redis integration. By validating JWT tokens and managing user-specific channel subscriptions, it ensures secure and efficient real-time notification delivery.
+The WebSocket Gateway provides the real-time delivery endpoint for the notification system, maintaining persistent connections with clients and routing messages from Redis channels to appropriate users. Its stateful design requires careful consideration for scaling, but provides low-latency message delivery essential for real-time user experience. The service's focused responsibility (connection management and message routing) keeps the implementation simple while handling the complexities of WebSocket lifecycle management and Redis integration. By validating JWT tokens, enforcing per-user connection limits (max 5), and subscribing to Redis channels only for locally connected users, it ensures secure, efficient, and horizontally scalable real-time notification delivery. Prometheus metrics are exposed at /metrics and OpenTelemetry distributed tracing provides request visibility across the service.

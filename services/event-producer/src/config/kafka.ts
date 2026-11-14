@@ -11,8 +11,10 @@ class KafkaConfig {
       clientId: env.KAFKA_CLIENT_ID,
       brokers: env.KAFKA_BROKERS,
       retry: {
-        initialRetryTime: 100,
-        retries: 3,
+        initialRetryTime: 300,
+        retries: 8,
+        factor: 2,
+        maxRetryTime: 30000,
       },
     });
   }

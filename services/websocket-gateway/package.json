@@ -13,7 +13,13 @@
     "ws": "^8.14.2",
     "ioredis": "^5.3.2",
     "jsonwebtoken": "^9.0.2",
-    "dotenv": "^16.3.1"
+    "dotenv": "^16.3.1",
+    "prom-client": "^15.1.0",
+    "@opentelemetry/sdk-node": "^0.45.1",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.45.1",
+    "@opentelemetry/resources": "^1.18.1",
+    "@opentelemetry/semantic-conventions": "^1.18.1",
+    "@opentelemetry/sdk-trace-node": "^1.18.1"
   },
   "devDependencies": {
     "@types/ws": "^8.5.8",

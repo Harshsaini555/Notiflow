@@ -6,7 +6,7 @@ The API Gateway serves as the primary HTTP interface for the notification system
 
 **Responsibilities:**
 - JWT token validation and user context extraction
-- User notification read path (paginated queries)
+- User notification read path with Redis caching (60s TTL, auto-invalidated on delete)
 - Admin control plane for system-wide events
 - Request validation and rate limiting
 - Downstream service orchestration
@@ -46,9 +46,9 @@ The API Gateway serves as the primary HTTP interface for the notification system
 ### User Notification Retrieval Flow
 1. Receive GET `/notifications` with JWT token
 2. Validate JWT and extract userId from claims
-3. Query MongoDB notifications collection with userId filter
-4. Apply pagination (page, limit) and sorting (newest first)
-5. Return paginated notification list to client
+3. Check Redis cache (60s TTL) for key notifications:{userId}:page:{page}:limit:{limit}
+4. On CACHE HIT: return cached result immediately (no DB query)
+5. On CACHE MISS: query MongoDB, store result in Redis cache, return to client
 
 ### Admin Event Creation Flow
 1. Receive POST `/admin/events` with ADMIN JWT token
@@ -152,6 +152,7 @@ HTTP Request
 | `JWT_EXPIRES_IN` | Token expiration | `24h` |
 | `MONGODB_URI` | Database connection | `mongodb://localhost:27017/notiflow` |
 | `REDIS_URL` | Rate limiting store | `redis://localhost:6379` |
+| `NOTIFICATION_CACHE_TTL_SECONDS` | Redis cache TTL for notification queries | `60` |
 | `EVENT_PRODUCER_SERVICE_URL` | Downstream service | `http://localhost:3001` |
 | `ADMIN_EMAIL` | Admin credentials | `admin@notiflow.com` |
 | `ADMIN_PASSWORD` | Admin credentials | `admin123` |
@@ -215,10 +216,10 @@ spec:
 
 ### Intentionally Not Handled
 - **Event Producer processing failures**: Admin events return 202 Accepted regardless
-- **Notification delivery failures**: Read path doesn't guarantee real-time consistency
+- **Stale cache**: Notification cache has a 60s TTL and is explicitly invalidated on deleteAll; per-page cache keys are rebuilt on next MISS
 - **Long-running database queries**: No query timeout (relies on MongoDB driver)
 - **Memory exhaustion**: No request size limits beyond Express defaults
 
 ## Summary
 
-The API Gateway serves as the authenticated entry point for the notification system, providing secure access to user notifications and admin control plane operations. It maintains clear service boundaries by handling only HTTP concerns (authentication, validation, routing) while delegating event processing to specialized services. The service prioritizes security and reliability through JWT validation, rate limiting, and structured error handling, ensuring that downstream services receive only validated, authenticated requests.
+The API Gateway serves as the authenticated entry point for the notification system, providing secure access to user notifications and admin control plane operations. It maintains clear service boundaries by handling only HTTP concerns (authentication, validation, routing) while delegating event processing to specialized services. The service prioritizes security and reliability through JWT validation, rate limiting, and structured error handling, ensuring that downstream services receive only validated, authenticated requests. A Redis notification cache (60s TTL) protects MongoDB from read spikes. Prometheus metrics are exposed at /metrics and OpenTelemetry distributed tracing provides end-to-end request visibility.

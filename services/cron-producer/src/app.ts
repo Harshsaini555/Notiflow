@@ -2,6 +2,7 @@ import * as cron from 'node-cron';
 import { schedules } from './config/schedule';
 import { dailyDigestJob } from './jobs/dailyDigest.job';
 import { logger } from './utils/logger';
+import { redisLockClient } from './config/redis.client';
 
 export class CronProducerApp {
   private jobs: cron.ScheduledTask[] = [];
@@ -13,10 +14,19 @@ export class CronProducerApp {
     const dailyDigestTask = cron.schedule(
       schedules.DAILY_DIGEST,
       async () => {
+        const lockKey = 'cron:lock:daily-digest';
+        const lockTtl = 3600; // 1 hour TTL prevents double-fire across instances
+        const acquired = await redisLockClient.acquireLock(lockKey, lockTtl);
+        if (!acquired) {
+          logger.info('Daily digest lock already held by another instance, skipping');
+          return;
+        }
         try {
           await dailyDigestJob();
         } catch (error) {
           logger.error('Daily digest job failed', error);
+        } finally {
+          await redisLockClient.releaseLock(lockKey);
         }
       },
       {

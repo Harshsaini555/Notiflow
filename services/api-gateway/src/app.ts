@@ -23,6 +23,13 @@ app.get('/health', (req, res) => {
   ResponseUtil.success(res, { status: 'healthy', timestamp: new Date().toISOString() });
 });
 
+// Prometheus metrics endpoint
+app.get('/metrics', async (req, res) => {
+  const { metricsRegistry } = await import('./metrics');
+  res.set('Content-Type', metricsRegistry.contentType);
+  res.send(await metricsRegistry.metrics());
+});
+
 // API routes
 app.use('/auth', authRoutes);
 app.use('/events', eventRoutes);

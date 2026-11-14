@@ -8,7 +8,7 @@ The Cron Producer is a background service that generates scheduled system events
 - Scheduled job execution based on cron expressions
 - System event generation for recurring notifications
 - Service-to-service authentication with Event Producer
-- Job state management and failure recovery
+- Job state management and failure recovery with Redis distributed lock (prevents duplicate execution across instances)
 - Configurable event payloads and scheduling
 
 **Explicit Non-Responsibilities:**
@@ -37,12 +37,13 @@ The Cron Producer is a background service that generates scheduled system events
 
 ### Scheduled Job Execution Flow
 1. Cron scheduler triggers job execution based on configured interval
-2. Generate unique eventId for the scheduled event
-3. Create event payload with system message content
-4. Authenticate with Event Producer using service token
-5. Send HTTP POST request to Event Producer `/events` endpoint
-6. Handle response and log execution success/failure
-7. Update internal job state and schedule next execution
+2. Acquire Redis distributed lock (SET key 1 EX 3600 NX) — skip if another instance holds it
+3. Generate unique eventId for the scheduled event
+4. Create event payload with system message content
+5. Authenticate with Event Producer using service token
+6. Send HTTP POST request to Event Producer `/events` endpoint
+7. Handle response and log execution success/failure
+8. Update internal job state and schedule next execution
 
 ### Event Generation Flow
 1. Determine event type based on job configuration (e.g., DAILY_NOTIFICATION_DIGEST)
@@ -169,6 +170,7 @@ Cron Scheduler
 | `RETRY_ATTEMPTS` | Max retry count | `3` |
 | `RETRY_DELAY_MS` | Initial retry delay | `1000` |
 | `NODE_ENV` | Environment mode | `production` |
+| `REDIS_URL` | Redis connection for distributed locking | `redis://localhost:6379` |
 
 ### Job Configuration
 
@@ -254,16 +256,16 @@ spec:
 ### Edge Cases
 - **Clock changes**: System clock adjustments may affect scheduling
 - **Service restart during execution**: Job may be lost (no persistence)
-- **Multiple instances**: No coordination (could create duplicate events)
+- **Multiple instances**: Redis distributed lock (key: cron:lock:daily-digest, SET NX, 1hr TTL) prevents duplicate execution — only one instance fires per schedule tick
 - **Long-running jobs**: No job cancellation or timeout handling
 - **Timezone handling**: All schedules in UTC (no timezone support)
 
 ### Operational Considerations
 - **Monitoring**: Health checks and execution logging required
 - **Alerting**: Failed job executions should trigger alerts
-- **Scaling**: Only one instance should run to prevent duplicates
+- **Scaling**: Multiple instances can run safely — distributed Redis lock ensures only one executes each scheduled job
 - **Maintenance**: Service updates require careful timing
 
 ## Summary
 
-The Cron Producer serves as the system's scheduled event trigger, enabling automated generation of recurring notifications and system maintenance alerts. Its simple design focuses on reliable job execution and service integration, while delegating complex event processing to downstream services. The service's stateless architecture (except for scheduling state) makes it suitable for containerized environments, though care must be taken to prevent multiple instances from creating duplicate events. By maintaining clear separation between scheduling and event processing, it provides a flexible foundation for system-driven notifications while keeping operational complexity minimal.
+The Cron Producer serves as the system's scheduled event trigger, enabling automated generation of recurring notifications and system maintenance alerts. Its simple design focuses on reliable job execution and service integration, while delegating complex event processing to downstream services. The service's stateless architecture (except for scheduling state) makes it suitable for containerized environments, though care must be taken to prevent multiple instances from creating duplicate events. By maintaining clear separation between scheduling and event processing, and using Redis distributed locking (SET NX) to safely prevent duplicate job execution across multiple instances, it provides a scalable foundation for system-driven notifications. Prometheus metrics are exposed at /metrics and OpenTelemetry distributed tracing provides request visibility.
